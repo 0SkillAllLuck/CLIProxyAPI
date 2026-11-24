@@ -106,7 +106,7 @@ func (h *BaseAPIHandler) ResolveExecutionPoolTarget(ctx context.Context, handler
 	if routeDecision.ExecutorPluginID != "" {
 		return ExecutionPoolTarget{}, false
 	}
-	providers, normalizedModel, errMsg := h.providersForExecution(modelName, originalRequestedModel, false, routeDecision, execOptions, ctx)
+	providers, normalizedModel, errMsg := h.scopedProvidersForExecution(ctx, modelName, originalRequestedModel, false, routeDecision, execOptions)
 	if errMsg != nil {
 		return ExecutionPoolTarget{}, false
 	}
