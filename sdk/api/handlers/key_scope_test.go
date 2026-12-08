@@ -18,6 +18,7 @@ import (
 	coreexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
+	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 )
 
 const (
@@ -285,6 +286,53 @@ func TestKeyScopeAppliesToEveryExecutionPath(t *testing.T) {
 				t.Fatalf("shared model for a Claude key used %v, want only claude", called)
 			}
 		})
+	}
+}
+
+func TestKeyScopeAppliesToDecisions(t *testing.T) {
+	const decisionsModel = "key-scope-decisions-model"
+	var mu sync.Mutex
+	var calls []string
+	manager := coreauth.NewManager(nil, nil, nil)
+	manager.RegisterExecutor(&keyScopeRecordingExecutor{provider: "claude", mu: &mu, calls: &calls})
+	manager.RegisterExecutor(&keyScopeRecordingExecutor{provider: "codex", mu: &mu, calls: &calls})
+	modelRegistry := registry.GetGlobalRegistry()
+	for _, credential := range []struct {
+		id, provider string
+	}{
+		{"key-scope-decisions-claude", "claude"},
+		{"key-scope-decisions-codex", "codex"},
+	} {
+		if _, errRegister := manager.Register(context.Background(), &coreauth.Auth{ID: credential.id, Provider: credential.provider, Status: coreauth.StatusActive}); errRegister != nil {
+			t.Fatal(errRegister)
+		}
+		modelRegistry.RegisterClient(credential.id, credential.provider, []*registry.ModelInfo{{ID: decisionsModel, SupportsDecisions: true}})
+		id := credential.id
+		t.Cleanup(func() { modelRegistry.UnregisterClient(id) })
+	}
+
+	cfg := &sdkconfig.SDKConfig{}
+	cfg.Client.KeyScopes = &[]config.ClientKeyScope{
+		{KeyPrefix: "sk-claude-", Providers: []string{"claude"}},
+		{KeyPrefix: "sk-meta-", Providers: []string{"meta"}},
+	}
+	handler := NewBaseAPIHandlers(cfg, manager)
+	body := []byte(`{"model":"` + decisionsModel + `","input":"hello","questions":[{"type":"predicate","name":"ok"}]}`)
+
+	_, _, errDenied := handler.ExecuteWithAuthManager(keyScopeExecutionContext("sk-meta-abc"), sdktranslator.FormatOpenAIDecisions.String(), decisionsModel, body, "")
+	if errDenied == nil || errDenied.StatusCode != http.StatusBadRequest {
+		t.Fatalf("decisions for out-of-scope key: err=%+v, want 400", errDenied)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("denied decisions request reached %v", calls)
+	}
+
+	_, _, errAllowed := handler.ExecuteWithAuthManager(keyScopeExecutionContext("sk-claude-abc"), sdktranslator.FormatOpenAIDecisions.String(), decisionsModel, body, "")
+	if errAllowed != nil {
+		t.Fatalf("decisions for in-scope key failed: %+v", errAllowed)
+	}
+	if len(calls) != 1 || calls[0] != "claude" {
+		t.Fatalf("decisions for Claude key used %v, want only claude", calls)
 	}
 }
 
