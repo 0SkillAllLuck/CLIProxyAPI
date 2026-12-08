@@ -18,6 +18,7 @@ One commit each, oldest first. Drop a commit once upstream ships the fix.
 | fix(access): scope Muse Code and AI Studio relay routes | ours: closes two routes #6568 leaves open |
 | fix(access): fail closed on unmatched keys and empty scopes | ours: #6568 lets such keys use every provider |
 | feat(api): send browsers from / to the control panel | ours: the panel opens at the bare host |
+| test(antigravity): drop redundant atomic.Bool copy in failover e2e test | upstream v8.1.18 fails `go vet` (`copylocks`) in `internal/runtime/executor` |
 
 Muse needs no patch: v8.1.2 already serves the Muse CLI endpoints.
 
